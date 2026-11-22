@@ -23,7 +23,7 @@ function writeKeyFiles(obj) {
   try { fs.mkdirSync(path.dirname(BACKUP_PATH), { recursive: true }); fs.writeFileSync(BACKUP_PATH, text); } catch {}
 }
 /** 이 컴퓨터에서 이미 가입(체험 시작)했거나 키를 한 번이라도 넣었는지 */
-const signedUp = () => fs.existsSync(SIGNED_PATH) || !!saved();
+const signedUp = () => fs.existsSync(SIGNED_PATH) || !!saved() || !!buyerEdition();
 
 // 자동 무료 체험 서버(Cloudflare Worker) 주소. 비어 있으면 키 입력 화면에 "무료 체험 시작"이 나오지 않는다.
 const TRIAL_URL = process.env.NBH_TRIAL_URL || "https://blog-studio-trial.moyazip-studio.workers.dev";
@@ -69,13 +69,27 @@ function saved() {
   return "";
 }
 
+/**
+ * 구매자용 배포본: 구매자에게 전달하는 ZIP에만 app/data/buyer.json 이 들어 있다 (tools/make-buyer-zip.sh 가 만든다).
+ * 이 파일이 있으면 사용 키 없이 바로 쓸 수 있다. 공개 저장소(GitHub)에는 이 파일이 없고, data 폴더는 자동 업데이트에서도 건드리지 않는다.
+ * 파일 안의 키(NBH-...)가 따로 저장돼 있으면 그쪽이 우선이다.
+ */
+function buyerEdition() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DATA, "buyer.json"), "utf-8"));
+    if (j && j.edition === "buyer") return { ok: true, name: j.name || "구매자", start: j.start || "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: "", buyer: true };
+  } catch {}
+  return null;
+}
+
 /** 지금 이 컴퓨터에서 프로그램을 쓸 수 있는지 */
 // 모든 화면·API 요청마다 호출되므로, 파일 읽기와 서명 검증 결과를 잠깐(5초) 기억해둔다
 let cached = { at: 0, result: null };
 function status() {
   if (cached.result && Date.now() - cached.at < 5000) return cached.result;
   const key = saved();
-  const result = key ? check(key) : { ok: false, reason: "사용 키를 입력해주세요." };
+  let result = key ? check(key) : { ok: false, reason: "사용 키를 입력해주세요." };
+  if (!result.ok && !result.expired) result = buyerEdition() || result; // 구매자용 배포본은 키 없이 통과 (기간이 끝난 체험 키는 그대로 안내)
   cached = { at: Date.now(), result };
   return result;
 }

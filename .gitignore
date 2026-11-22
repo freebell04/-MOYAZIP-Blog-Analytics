@@ -3,3 +3,4 @@ data/
 *.log
 *.log.*
 .version
+dist/
