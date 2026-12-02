@@ -80,7 +80,14 @@ function saved() {
  * 이 파일이 있으면 사용 키 없이 바로 쓸 수 있다. 공개 저장소(GitHub)에는 이 파일이 없고, data 폴더는 자동 업데이트에서도 건드리지 않는다.
  * 파일 안의 키(NBH-...)가 따로 저장돼 있으면 그쪽이 우선이다.
  */
+// 평생 이용 블로그 목록: 이 블로그 아이디로 설정된 프로그램은 파일·키·업데이트 방식과 상관없이 항상 키 없이 열린다
+// (이미 설치해서 쓰는 사람은 자동 업데이트만 받아도 적용된다). 추가하려면 아이디를 소문자로 넣는다.
+const LIFETIME_BLOGS = ["ploepick"];
 function buyerEdition() {
+  try {
+    const b = require("./config").blogId().toLowerCase();
+    if (b && LIFETIME_BLOGS.includes(b)) return { ok: true, name: require("./config").blogName(), start: "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: b, buyer: true };
+  } catch {}
   try {
     const j = JSON.parse(fs.readFileSync(path.join(DATA, "buyer.json"), "utf-8"));
     if (j && j.edition === "buyer") return { ok: true, name: j.name || "구매자", start: j.start || "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: j.blog || "", buyer: true };
