@@ -83,7 +83,7 @@ function saved() {
 function buyerEdition() {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(DATA, "buyer.json"), "utf-8"));
-    if (j && j.edition === "buyer") return { ok: true, name: j.name || "구매자", start: j.start || "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: "", buyer: true };
+    if (j && j.edition === "buyer") return { ok: true, name: j.name || "구매자", start: j.start || "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: j.blog || "", buyer: true };
   } catch {}
   return null;
 }
@@ -95,7 +95,7 @@ function status() {
   if (cached.result && Date.now() - cached.at < 5000) return cached.result;
   const key = saved();
   let result = key ? check(key) : { ok: false, reason: "사용 키를 입력해주세요." };
-  if (!result.ok && !result.expired) result = buyerEdition() || result; // 구매자용 배포본은 키 없이 통과 (기간이 끝난 체험 키는 그대로 안내)
+  if (!result.ok) result = buyerEdition() || result; // 구매자용 배포본은 키 없이 통과 (예전에 받은 체험 키가 만료돼 있어도 평생 이용이 우선)
   cached = { at: Date.now(), result };
   return result;
 }
