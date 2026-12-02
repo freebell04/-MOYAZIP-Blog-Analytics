@@ -184,7 +184,7 @@ app.use(async (req, res, next) => {
   let st = license.status();
   if (st.ok) return next();
   // 기간이 끝났어도, 운영자가 연장해 뒀으면 새 키를 받아서 이어서 쓰게 한다 (키 입력 화면을 보여주기 전에 한 번 확인)
-  if (license.saved()) { const r = await license.refresh().catch(() => ({})); if (r.changed) st = license.status(); }
+  { await license.refresh().catch(() => ({})); st = license.status(); }
   if (st.ok) return next();
   if (req.path.startsWith("/api/")) return res.status(402).json({ error: st.reason, license: st });
   res.redirect("/license.html");

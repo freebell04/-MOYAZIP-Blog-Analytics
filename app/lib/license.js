@@ -83,7 +83,30 @@ function saved() {
 // 평생 이용 블로그 목록: 이 블로그 아이디로 설정된 프로그램은 파일·키·업데이트 방식과 상관없이 항상 키 없이 열린다
 // (이미 설치해서 쓰는 사람은 자동 업데이트만 받아도 적용된다). 추가하려면 아이디를 소문자로 넣는다.
 const LIFETIME_BLOGS = ["ploepick"];
+// 구매자 목록은 저장소의 lifetime-blogs.json 에도 둔다: 목록만 고치면 프로그램 새 버전 없이도, 이미 쓰는 사람들에게 적용된다.
+// 한 번 확인되면 이 컴퓨터에 "평생" 표시를 남겨서, 인터넷이 없거나 목록에서 빠져도 다시는 키 화면이 뜨지 않는다.
+const LIFETIME_LIST_URL = process.env.NBH_LIFETIME_URL || "https://raw.githubusercontent.com/freebell04/-MOYAZIP-Blog-Analytics/main/lifetime-blogs.json";
+const MARK_FILES = [path.join(DATA, "lifetime.json"), ...COPIES.map((c) => path.join(path.dirname(c), "lifetime.json"))];
+const readMark = () => { for (const f of MARK_FILES) { try { const j = JSON.parse(fs.readFileSync(f, "utf-8")); if (j && j.lifetime) return j; } catch {} } return null; };
+function writeMark(blog) {
+  const text = JSON.stringify({ lifetime: true, blog, at: new Date().toISOString() });
+  for (const f of MARK_FILES) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); } catch {} }
+}
+let lifetimeAt = 0;
+async function refreshLifetime() {
+  if (readMark() || Date.now() - lifetimeAt < 60000) return;
+  lifetimeAt = Date.now();
+  try {
+    const blog = require("./config").blogId().toLowerCase();
+    if (!blog) return;
+    const res = await fetch(LIFETIME_LIST_URL + "?t=" + Date.now(), { signal: AbortSignal.timeout(6000) });
+    const j = await res.json();
+    if ((j.blogs || []).map((x) => String(x).toLowerCase()).includes(blog)) { writeMark(blog); cached = { at: 0, result: null }; }
+  } catch {}
+}
 function buyerEdition() {
+  const mk = readMark();
+  if (mk) return { ok: true, name: require("./config").blogName(), start: "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: mk.blog || "", buyer: true };
   try {
     const b = require("./config").blogId().toLowerCase();
     if (b && LIFETIME_BLOGS.includes(b)) return { ok: true, name: require("./config").blogName(), start: "2000-01-01", end: "2099-12-31", daysLeft: 99999, id: "", blog: b, buyer: true };
@@ -156,7 +179,10 @@ async function startTrial({ name, blog }) {
  */
 let renewing = null;
 let lastRenewAt = 0;
-function refresh({ force = false } = {}) {
+function refresh(opts = {}) {
+  return refreshLifetime().then(() => refreshKey(opts));
+}
+function refreshKey({ force = false } = {}) {
   if (!TRIAL_URL) return Promise.resolve({ changed: false });
   if (renewing) return renewing;
   const key = saved();
