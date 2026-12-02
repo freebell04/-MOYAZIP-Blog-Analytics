@@ -16,11 +16,12 @@ const LICENSE_PATH = path.join(DATA, "license.json");
 const SIGNED_PATH = path.join(DATA, "signed-up.json");
 // 사용 키는 프로그램 폴더 밖(내 계정의 AppData)에도 한 부 더 둔다: ZIP을 새로 받거나 폴더를 옮겨도 같은 컴퓨터에서는 키를 다시 넣지 않아도 되게
 const BACKUP_PATH = path.join(process.env.APPDATA || path.join(require("os").homedir(), "AppData", "Roaming"), "NaverBlogHelper", "license.json");
+const BACKUP_PATH2 = path.join(require("os").homedir(), ".naver-blog-helper", "license.json"); // AppData가 막혀 있거나 지워져도 남도록 한 부 더
+const COPIES = [BACKUP_PATH, BACKUP_PATH2];
 function writeKeyFiles(obj) {
   const text = JSON.stringify(obj, null, 2);
-  fs.mkdirSync(DATA, { recursive: true });
-  fs.writeFileSync(LICENSE_PATH, text);
-  try { fs.mkdirSync(path.dirname(BACKUP_PATH), { recursive: true }); fs.writeFileSync(BACKUP_PATH, text); } catch {}
+  try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(LICENSE_PATH, text); } catch {}
+  for (const c of COPIES) { try { fs.mkdirSync(path.dirname(c), { recursive: true }); fs.writeFileSync(c, text); } catch {} }
 }
 /** 이 컴퓨터에서 이미 가입(체험 시작)했거나 키를 한 번이라도 넣었는지 */
 const signedUp = () => fs.existsSync(SIGNED_PATH) || !!saved() || !!buyerEdition();
@@ -29,6 +30,9 @@ const signedUp = () => fs.existsSync(SIGNED_PATH) || !!saved() || !!buyerEdition
 const TRIAL_URL = process.env.NBH_TRIAL_URL || "https://blog-studio-trial.moyazip-studio.workers.dev";
 
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10); // 한국 날짜
+
+/** 평생 키 = 마지막 사용일이 2090년 이후 */
+const isLifetime = (end) => String(end || "") >= "2090-01-01";
 
 /** 키 확인. {ok, name, start, end, daysLeft, reason} */
 function check(key) {
@@ -40,33 +44,35 @@ function check(key) {
     valid = crypto.verify(null, payload, PUBLIC_KEY, Buffer.from(m[2], "base64url"));
   } catch {}
   if (!valid) return { ok: false, reason: "올바른 키가 아니에요." };
-  const p = JSON.parse(payload.toString("utf-8"));
+  let p;
+  try { p = JSON.parse(payload.toString("utf-8")); } catch { return { ok: false, reason: "올바른 키가 아니에요." }; }
   const t = today();
   const daysLeft = Math.round((new Date(p.e + "T00:00:00Z") - new Date(t + "T00:00:00Z")) / 86400000) + 1;
   const info = { name: p.n, start: p.s, end: p.e, daysLeft, id: p.id || "", blog: p.b || "" };
+  info.lifetime = isLifetime(p.e);
+  if (info.lifetime) return { ok: true, ...info }; // 평생 키: 이 컴퓨터 날짜가 틀려도(시작일 전·만료 후로 보여도) 항상 통과
   if (t < p.s) return { ok: false, ...info, reason: `${p.s}부터 쓸 수 있는 키예요.` };
   if (t > p.e) return { ok: false, ...info, expired: true, reason: `사용 기간이 끝났어요 (${p.s} ~ ${p.e}).` };
   return { ok: true, ...info };
 }
 
+function readKey(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf-8")).key || ""; } catch { return ""; }
+}
 function saved() {
+  // 프로그램 폴더 → AppData → 홈 폴더 순서로 찾는다. 쓸 수 있는 키(기간 안이거나 평생)를 우선하고, 없으면 처음 찾은 키
+  const found = [LICENSE_PATH, ...COPIES].map((f) => [f, readKey(f)]).filter(([, k]) => k);
+  if (!found.length) return "";
+  const good = found.find(([, k]) => check(k).ok) || found[0];
+  const key = good[1];
+  // 빠진 곳이 있으면 채워둔다 (폴더를 새로 받거나 옮겨도, 한 곳만 남아 있으면 다시 살아나게)
   try {
-    const k = JSON.parse(fs.readFileSync(LICENSE_PATH, "utf-8")).key;
-    if (k) {
-      // 예전에 입력한 키도 사본이 없으면 지금 한 부 만들어 둔다 (업데이트한 사람도 폴더를 새로 받을 때 보호되게)
-      try { if (!fs.existsSync(BACKUP_PATH)) { fs.mkdirSync(path.dirname(BACKUP_PATH), { recursive: true }); fs.copyFileSync(LICENSE_PATH, BACKUP_PATH); } } catch {}
-      return k;
+    const text = fs.readFileSync(good[0], "utf-8");
+    for (const f of [LICENSE_PATH, ...COPIES]) {
+      if (readKey(f) !== key && (!readKey(f) || check(key).ok)) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); } catch {} }
     }
   } catch {}
-  // 이 폴더에 키가 없으면(새로 받은 폴더 등) AppData에 둔 사본을 가져와 쓴다
-  try {
-    const k = JSON.parse(fs.readFileSync(BACKUP_PATH, "utf-8")).key;
-    if (k) {
-      try { fs.mkdirSync(DATA, { recursive: true }); fs.copyFileSync(BACKUP_PATH, LICENSE_PATH); } catch {}
-      return k;
-    }
-  } catch {}
-  return "";
+  return key;
 }
 
 /**
